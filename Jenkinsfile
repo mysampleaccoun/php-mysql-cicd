@@ -8,6 +8,9 @@ pipeline {
         ECR_REPOSITORY = 'php-mysql-app'
         IMAGE_TAG = "${BUILD_NUMBER}"
         ECR_REGISTRY = "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+
+        K8S_NAMESPACE = 'php-mysql'
+        KUBECONFIG = '/var/lib/jenkins/.kube/config'
     }
 
     stages {
@@ -48,12 +51,48 @@ pipeline {
                 '''
             }
         }
+
+        stage('Deploy to Kubernetes') {
+            steps {
+                echo 'Refreshing ECR pull secret and deploying with Helm'
+
+                sh '''#!/bin/bash
+                    set -euo pipefail
+
+                    ECR_TOKEN=$(aws ecr get-login-password \
+                        --region "$AWS_REGION")
+
+                    kubectl create secret docker-registry ecr-registry-secret \
+                        --namespace "$K8S_NAMESPACE" \
+                        --docker-server="$ECR_REGISTRY" \
+                        --docker-username=AWS \
+                        --docker-password="$ECR_TOKEN" \
+                        --dry-run=client -o yaml | kubectl apply -f -
+
+                    unset ECR_TOKEN
+
+                    helm upgrade --install php-mysql-release \
+                        helm/php-mysql-chart \
+                        --namespace "$K8S_NAMESPACE" \
+                        --set-string php.image.tag="$IMAGE_TAG" \
+                        --wait \
+                        --timeout 5m
+
+                    kubectl rollout status deployment/php-app \
+                        --namespace "$K8S_NAMESPACE" \
+                        --timeout=180s
+
+                    kubectl get pods --namespace "$K8S_NAMESPACE"
+                '''
+            }
+        }
     }
 
     post {
         success {
-            echo 'PHP application successfully pushed to ECR!'
+            echo 'CI/CD successful! PHP image pushed to ECR and deployed to Kubernetes.'
         }
+
         failure {
             echo 'Pipeline failed. Check the Jenkins console output.'
         }

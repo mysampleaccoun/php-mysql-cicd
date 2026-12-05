@@ -1,0 +1,24 @@
+php:
+  replicaCount: 1
+
+  image:
+    repository: 265233845234.dkr.ecr.ap-southeast-2.amazonaws.com/php-mysql-app
+    tag: "3"
+    pullPolicy: Always
+
+  service:
+    type: NodePort
+    port: 80
+    nodePort: 30080
+
+mysql:
+  image:
+    repository: mysql
+    tag: "8.0"
+
+  database: company
+  username: appuser
+
+  storage:
+    size: 2Gi
+    storageClass: local-path
